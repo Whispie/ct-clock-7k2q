@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Spotify test</title>
+<style>
+:root{--bg:#f1e9d4;--panel:#fbf6e8;--ink:#2a2418;--mute:#6f6550;--line:#d8cba8;--acc:#8f6a1c;--ok:#1f6b3a;--bad:#8e1b1b;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1320;--panel:#171d31;--ink:#efe6cf;--mute:#9aa0b4;--line:#2c3556;--acc:#d2ab52;--ok:#6fcf97;--bad:#e8776f;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;-webkit-text-size-adjust:100%;touch-action:manipulation}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:480px;margin:0 auto;padding:14px 16px 40px;display:flex;flex-direction:column;gap:12px}
+h1{font:600 1.3rem Georgia,serif;margin:0}
+h2{font:600 1rem Georgia,serif;margin:0 0 6px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px 14px;min-height:48px;cursor:pointer;touch-action:manipulation}
+button.go{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45}
+input[type=text]{width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.row.one{grid-template-columns:1fr}
+label{display:block;font-size:.85rem;color:var(--mute);margin-top:8px}
+.dev{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:var(--bg)}
+.dev[aria-pressed=true]{border-color:var(--acc);border-width:2px}
+.dev small{color:var(--mute)}
+.tag{font-size:.75rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
+.tag.on{color:var(--ok);border-color:var(--ok)}
+#log{font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;margin:0}
+.mute{color:var(--mute);font-size:.85rem;margin:6px 0 0}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Spotify test</h1>
+  <p class="mute" style="margin:0">A small test page for checking that Spotify can be controlled from here. Nothing here changes your Storyteller Clock.</p>
+
+  <section>
+    <h2>1. Log in</h2>
+    <div id="who" class="mute">Not logged in.</div>
+    <div class="row"><button class="go" id="login">Log in with Spotify</button><button id="logout">Log out</button></div>
+    <p class="mute">Redirect address this page uses (it must be listed in your Spotify app): <b id="redir"></b></p>
+  </section>
+
+  <section>
+    <h2>2. Devices</h2>
+    <p class="mute" style="margin-top:0">Open the Spotify app on this phone and play any song for a moment, then tap Refresh. Tap a device to aim the commands at it.</p>
+    <div id="devs"></div>
+    <div class="row"><button id="refreshDevs">Refresh devices</button><button id="transfer">Move music to selected</button></div>
+  </section>
+
+  <section>
+    <h2>3. Playlists</h2>
+    <label for="plA">Playlist A (paste a Spotify link)</label>
+    <input type="text" id="plA" placeholder="https://open.spotify.com/playlist/…" autocapitalize="off" autocorrect="off">
+    <label for="plB">Playlist B (optional, for the silent-track idea)</label>
+    <input type="text" id="plB" placeholder="https://open.spotify.com/playlist/…" autocapitalize="off" autocorrect="off">
+    <div class="row"><button class="go" id="playA">Play A</button><button id="playB">Play B</button></div>
+    <div class="row"><button id="pause">Pause</button><button id="resume">Resume</button></div>
+    <div class="row one"><button id="state">What is Spotify doing right now?</button></div>
+  </section>
+
+  <section>
+    <h2>4. Does the phone stay available?</h2>
+    <p class="mute" style="margin-top:0">Pauses the music, then checks the device list every 30 seconds for 6 minutes. When it finishes, press <b>Resume</b> and see whether it works.</p>
+    <div class="row"><button class="go" id="watch">Pause and watch</button><button id="stopWatch" disabled>Cancel watch</button></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log" aria-live="polite"></pre>
+    <div class="row"><button id="copyLog">Copy log</button><button id="clearLog">Clear</button></div>
+  </section>
+</main>
+
+<script>
+const CLIENT_ID='ca02a3ab71e640cbb4d8f47b6661fe16';
+const ACCOUNTS=window.SP_ACCOUNTS||'https://accounts.spotify.com';
+const API=window.SP_API||'https://api.spotify.com/v1';
+const SCOPES='user-read-playback-state user-modify-playback-state';
+const REDIRECT=location.origin+location.pathname;
+const $=s=>document.querySelector(s);
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let tok=ls.get('sp_tok',null), selDev=ls.get('sp_dev',null), watching=false, wake=null;
+$('#redir').textContent=REDIRECT;
+$('#plA').value=ls.get('sp_plA',''); $('#plB').value=ls.get('sp_plB','');
+$('#plA').onchange=e=>ls.set('sp_plA',e.target.value.trim()); $('#plB').onchange=e=>ls.set('sp_plB',e.target.value.trim());
+
+/* ---------- log ---------- */
+const logEl=$('#log');
+function log(msg,cls){
+  const t=new Date(), p=n=>String(n).padStart(2,'0');
+  const line=document.createElement('span'); if(cls) line.className=cls;
+  line.textContent=`[${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}] ${msg}\n`;
+  logEl.appendChild(line); logEl.scrollTop=logEl.scrollHeight;
+}
+$('#clearLog').onclick=()=>{ logEl.textContent=''; };
+$('#copyLog').onclick=async()=>{ try{ await navigator.clipboard.writeText(logEl.textContent); log('Log copied.'); }catch(e){ log('Could not copy. Press and hold the log text to select it.','bad'); } };
+
+/* ---------- login (PKCE, no secret needed) ---------- */
+const b64url=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const rand=n=>{ const a=new Uint8Array(n); crypto.getRandomValues(a); return b64url(a); };
+async function login(){
+  const verifier=rand(64), state=rand(16);
+  const challenge=b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+  ls.set('sp_verifier',verifier); ls.set('sp_state',state);
+  const q=new URLSearchParams({response_type:'code',client_id:CLIENT_ID,scope:SCOPES,redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:challenge,state});
+  location.href=ACCOUNTS+'/authorize?'+q;
+}
+async function tokenRequest(params){
+  const r=await fetch(ACCOUNTS+'/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CLIENT_ID,...params})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error((j.error||r.status)+(j.error_description?': '+j.error_description:''));
+  return j;
+}
+function keepToken(j){
+  tok={access:j.access_token,refresh:j.refresh_token||(tok&&tok.refresh),exp:Date.now()+(j.expires_in||3600)*1000};
+  ls.set('sp_tok',tok);
+}
+async function refreshToken(){ if(!tok||!tok.refresh) throw new Error('not logged in'); keepToken(await tokenRequest({grant_type:'refresh_token',refresh_token:tok.refresh})); log('Login refreshed automatically.'); }
+async function handleCallback(){
+  const p=new URLSearchParams(location.search);
+  if(!p.has('code')&&!p.has('error')) return;
+  history.replaceState(null,'',location.pathname);
+  if(p.get('error')){ log('Spotify login was not completed: '+p.get('error'),'bad'); return; }
+  if(p.get('state')!==ls.get('sp_state',null)){ log('Login check failed (state mismatch). Please try again.','bad'); return; }
+  try{
+    keepToken(await tokenRequest({grant_type:'authorization_code',code:p.get('code'),redirect_uri:REDIRECT,code_verifier:ls.get('sp_verifier','')}));
+    ls.del('sp_verifier'); ls.del('sp_state'); log('Logged in.','ok');
+  }catch(e){ log('Login failed: '+e.message,'bad'); }
+}
+$('#login').onclick=login;
+$('#logout').onclick=()=>{ tok=null; ls.del('sp_tok'); showWho(); $('#devs').innerHTML=''; log('Logged out.'); };
+
+/* ---------- API calls ---------- */
+async function api(method,path,{query,body}={}){
+  if(!tok) return {ok:false,status:0,json:null,error:'Not logged in. Press Log in with Spotify first.'};
+  try{ if(tok.exp-Date.now()<60000) await refreshToken(); }catch(e){ return {ok:false,status:0,json:null,error:'Login expired: '+e.message}; }
+  const url=API+path+(query?'?'+new URLSearchParams(query):'');
+  const go=()=>fetch(url,{method,headers:{Authorization:'Bearer '+tok.access,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  let r;
+  try{
+    r=await go();
+    if(r.status===401){ await refreshToken(); r=await go(); }
+  }catch(e){ return {ok:false,status:0,json:null,error:'Network problem: '+e.message}; }
+  const text=await r.text(); let j=null; try{ j=text?JSON.parse(text):null; }catch(e){}
+  let error=null;
+  if(!r.ok){
+    error=(j&&j.error&&(j.error.message||j.error))||text||('HTTP '+r.status);
+    if(j&&j.error&&j.error.reason) error+=` (${j.error.reason})`;
+    if(r.status===429) error+=` Retry after ${r.headers.get('Retry-After')||'?'}s.`;
+  }
+  return {ok:r.ok,status:r.status,json:j,error};
+}
+const report=(what,r)=>log(r.ok?`${what}: OK`:`${what}: FAILED, ${r.status||'no response'}: ${r.error}`,r.ok?'ok':'bad');
+const devQ=()=>selDev?{device_id:selDev}:undefined;
+
+async function showWho(){
+  if(!tok){ $('#who').textContent='Not logged in.'; return; }
+  const r=await api('GET','/me');
+  $('#who').textContent=r.ok?('Logged in as '+(r.json.display_name||r.json.id)+(r.json.product?' ('+r.json.product+')':'')):'Logged in (could not read your profile name).';
+}
+async function loadDevices(quiet){
+  const r=await api('GET','/me/player/devices');
+  if(!r.ok){ report('Device list',r); return null; }
+  const list=r.json.devices||[], box=$('#devs'); box.innerHTML='';
+  if(!list.length) box.innerHTML='<p class="mute">No devices found. Open the Spotify app and play a song, then refresh.</p>';
+  list.forEach(d=>{
+    const el=document.createElement('div'); el.className='dev'; el.setAttribute('aria-pressed',String(d.id===selDev));
+    el.innerHTML='<span><b></b><br><small></small></span><span class="tag"></span>';
+    el.querySelector('b').textContent=d.name; el.querySelector('small').textContent=d.type+(d.is_restricted?' (restricted)':'');
+    const t=el.querySelector('.tag'); t.textContent=d.is_active?'ACTIVE':'idle'; if(d.is_active) t.classList.add('on');
+    el.onclick=()=>{ selDev=d.id; ls.set('sp_dev',selDev); document.querySelectorAll('.dev').forEach(x=>x.setAttribute('aria-pressed','false')); el.setAttribute('aria-pressed','true'); log('Selected device: '+d.name); };
+    box.appendChild(el);
+  });
+  if(!quiet) log(`Devices: ${list.length?list.map(d=>d.name+(d.is_active?' [active]':'')).join(', '):'none'}`);
+  return list;
+}
+const plId=s=>{ const m=(s||'').match(/playlist[\/:]([A-Za-z0-9]+)/); return m&&m[1]; };
+async function playPlaylist(inputSel,name){
+  const raw=$(inputSel).value.trim(); if(!raw){ log(`Paste a link for playlist ${name} first.`,'bad'); return; }
+  const id=plId(raw); if(!id){ log(`That does not look like a Spotify playlist link: ${raw}`,'bad'); return; }
+  report('Play playlist '+name,await api('PUT','/me/player/play',{query:devQ(),body:{context_uri:'spotify:playlist:'+id}}));
+}
+$('#refreshDevs').onclick=()=>loadDevices();
+$('#playA').onclick=()=>playPlaylist('#plA','A'); $('#playB').onclick=()=>playPlaylist('#plB','B');
+$('#pause').onclick=async()=>report('Pause',await api('PUT','/me/player/pause',{query:devQ()}));
+$('#resume').onclick=async()=>report('Resume',await api('PUT','/me/player/play',{query:devQ()}));
+$('#transfer').onclick=async()=>{ if(!selDev){ log('Tap a device in the list first.','bad'); return; } report('Move music to selected device',await api('PUT','/me/player',{body:{device_ids:[selDev],play:true}})); };
+$('#state').onclick=async()=>{
+  const r=await api('GET','/me/player');
+  if(!r.ok){ report('Playback state',r); return; }
+  if(r.status===204||!r.json){ log('Spotify reports nothing playing and no active device.'); return; }
+  const j=r.json; log(`Spotify: ${j.is_playing?'playing':'paused'} on "${j.device&&j.device.name}"${j.item?`, track "${j.item.name}"`:''}${j.context?`, from ${j.context.uri}`:''}`,'ok');
+};
+
+/* ---------- pause-and-watch ---------- */
+const WATCH_MS=window.SP_WATCH_MS||30000, WATCH_N=window.SP_WATCH_N||12;
+async function lockScreen(){ try{ wake=await navigator.wakeLock.request('screen'); }catch(e){} }
+async function watch(){
+  if(watching) return;
+  watching=true; $('#watch').disabled=true; $('#stopWatch').disabled=false; lockScreen();
+  report('Pause',await api('PUT','/me/player/pause',{query:devQ()}));
+  const t0=Date.now();
+  for(let i=1;i<=WATCH_N&&watching;i++){
+    await sleep(WATCH_MS); if(!watching) break;
+    const list=await loadDevices(true);
+    const mins=((Date.now()-t0)/60000).toFixed(1);
+    if(!list){ log(`After ${mins} min: could not read the device list.`,'bad'); continue; }
+    const mine=selDev?list.find(d=>d.id===selDev):null;
+    log(`After ${mins} min: ${list.length} device(s) listed${selDev?(mine?`; your selected device is listed${mine.is_active?' and ACTIVE':' but idle'}`:'; your selected device is NOT listed'):''}.`,mine?'ok':'bad');
+  }
+  if(watching) log('Watch finished. Now press Resume and see whether Spotify answers.','ok');
+  stopWatch(true);
+}
+function stopWatch(done){ watching=false; $('#watch').disabled=false; $('#stopWatch').disabled=true; try{wake&&wake.release()}catch(e){} wake=null; if(!done) log('Watch cancelled.'); }
+$('#watch').onclick=watch; $('#stopWatch').onclick=()=>stopWatch(false);
+
+/* ---------- start ---------- */
+(async()=>{
+  log('Page ready. This page is only a test.');
+  if(!window.crypto||!crypto.subtle) log('Warning: secure login needs the https address. Open this page from your GitHub address.','bad');
+  await handleCallback();
+  await showWho();
+  if(tok) await loadDevices();
+})();
+</script>
+</body>
+</html>
