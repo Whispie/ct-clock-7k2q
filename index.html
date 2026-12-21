@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Storyteller Clock</title>
+<meta name="claude:search" content="A phone-sized Blood on the Clocktower storyteller console. It runs the day timer shown on a brass clock dial, tolls a Big Ben style bell when the day ends, plays a rooster crow at dawn, and tracks day and night phases with playlists chosen by occasion such as Halloween or Christmas.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1320">
+<style>
+:root{--bg:#f1e9d4;--panel:#fbf6e8;--ink:#2a2418;--mute:#6f6550;--brass:#8f6a1c;--line:#d8cba8;--day:#b07d16;--night:#3b4a8c;--blood:#8e1b1b;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1320;--panel:#171d31;--ink:#efe6cf;--mute:#9aa0b4;--brass:#d2ab52;--line:#2c3556;--day:#d2ab52;--night:#7e8fe0;--blood:#d0554f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1320;--panel:#171d31;--ink:#efe6cf;--mute:#9aa0b4;--brass:#d2ab52;--line:#2c3556;--day:#d2ab52;--night:#7e8fe0;--blood:#d0554f;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);-webkit-tap-highlight-color:transparent}
+body[data-phase="night"]{--accent:var(--night)}
+body:not([data-phase="night"]){--accent:var(--day)}
+main{max-width:460px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font:600 1.35rem Georgia,"Iowan Old Style",serif;margin:0;letter-spacing:.01em}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px 14px;min-height:52px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.icon{min-height:44px;width:44px;padding:0;border-radius:50%}
+.pills{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.pills button{min-height:40px;padding:8px 16px;border-radius:999px;white-space:nowrap}
+.pills button[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600}
+.dial{position:relative;width:min(78vw,300px);aspect-ratio:1;margin:4px auto}
+.dial svg{width:100%;height:100%;transform:rotate(-90deg)}
+.dial .track{stroke:var(--line)}
+.dial .prog{stroke:var(--accent);transition:stroke-dashoffset .25s linear}
+.face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#clock{font:600 3.3rem/1 Georgia,"Iowan Old Style",serif;font-variant-numeric:tabular-nums}
+#phase{font:italic 1.15rem Georgia,serif;color:var(--accent);margin-top:6px}
+#note{color:var(--mute);font-size:.86rem;min-height:1.3em;margin-top:6px;padding:0 24px}
+.stepper{display:flex;align-items:center;gap:10px}
+.stepper button{width:56px;font-size:1.4rem;padding:0}
+.stepper output{flex:1;text-align:center;font:600 1.3rem Georgia,serif}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.go{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:700;font-size:1.05rem}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row.one{grid-template-columns:1fr}
+.dawn{border-color:var(--brass)}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:.9rem;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:.95}
+.tip{color:var(--mute);font-size:.8rem;text-align:center;margin:0}
+dialog{width:min(92vw,440px);max-height:88vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h2{font:600 1.1rem Georgia,serif;margin:0 0 10px}
+fieldset{border:1px solid var(--line);border-radius:12px;margin:0 0 10px;padding:8px 10px 10px}
+legend{padding:0 6px;font-weight:600}
+label{display:block;font-size:.85rem;color:var(--mute);margin-top:6px}
+input[type=text],input[type=number]{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.rowb{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.rowb button{min-height:44px;flex:1}
+@media (prefers-reduced-motion:reduce){.dial .prog{transition:none}button:active{transform:none}}
+</style>
+</head>
+<body data-phase="ready">
+<main>
+  <header>
+    <h1>Storyteller Clock</h1>
+    <button class="icon" id="gear" aria-label="Settings">⚙</button>
+  </header>
+  <div class="pills" id="occasions" role="group" aria-label="Occasion"></div>
+
+  <section class="dial" aria-live="polite">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="track" cx="60" cy="60" r="54" fill="none" stroke-width="5"/>
+      <circle class="prog" id="prog" cx="60" cy="60" r="54" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="339.3" stroke-dashoffset="0"/>
+    </svg>
+    <div class="face">
+      <div id="clock">0:00</div>
+      <div id="phase">Ready</div>
+      <div id="note"></div>
+    </div>
+  </section>
+
+  <section id="timerBox" aria-label="Day timer">
+    <div class="stepper">
+      <button id="minus" aria-label="One minute less">−</button>
+      <output id="mins">5 min</output>
+      <button id="plus" aria-label="One minute more">+</button>
+    </div>
+    <div class="quick" style="margin-top:8px">
+      <button data-m="5">5</button><button data-m="8">8</button><button data-m="10">10</button><button data-m="15">15</button>
+    </div>
+    <div class="row one" style="margin-top:10px"><button class="go" id="start">Start day timer</button></div>
+    <div class="row" id="runBtns" hidden style="margin-top:10px">
+      <button id="extend">Add 1 minute</button>
+      <button id="stop">Stop timer</button>
+    </div>
+  </section>
+
+  <div class="row">
+    <button class="dawn" id="dawn">🐓 Dawn: rooster, then day music</button>
+    <button id="night">🌙 Night now, no bell</button>
+  </div>
+  <div class="row one"><button id="day">☀ Start day, no rooster</button></div>
+  <p class="tip">iPhone tip: switch the silent switch off, or the bell and rooster stay muted. Keep the screen on during the day timer.</p>
+</main>
+<div id="toast" role="status"></div>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <div id="occSettings"></div>
+  <fieldset><legend>New occasion</legend>
+    <input type="text" id="newOcc" placeholder="For example: Pirate night">
+    <div class="rowb"><button id="addOcc">Add occasion</button></div>
+  </fieldset>
+  <fieldset><legend>Sounds</legend>
+    <label for="bongs">Bell strikes at end of day</label>
+    <input type="number" id="bongs" min="1" max="12">
+    <label for="roosterFile">Your own rooster sound (optional, small file)</label>
+    <input type="file" id="roosterFile" accept="audio/*">
+    <div class="rowb"><button id="testBell">Test bell</button><button id="testRooster">Test rooster</button><button id="clearRooster">Use built-in rooster</button></div>
+  </fieldset>
+  <div class="rowb"><button class="go" id="closeSettings">Done</button></div>
+</dialog>
+
+<script>
+const $=s=>document.querySelector(s);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let cfg=store.get('cfg',null)||{bongs:5,minutes:5,occasions:{Normal:{day:'',night:''},Halloween:{day:'',night:''},Christmas:{day:'',night:''}}};
+let occ=store.get('occ','Normal'); if(!cfg.occasions[occ]) occ=Object.keys(cfg.occasions)[0];
+let phase='ready', endAt=0, totalMs=0, tick=null, wake=null, busy=false;
+const save=()=>store.set('cfg',cfg);
+
+/* ---------- audio ---------- */
+let ac;
+function ctx(){ if(!ac) ac=new (window.AudioContext||window.webkitAudioContext)(); if(ac.state!=='running') ac.resume(); return ac; }
+function bong(t0){
+  const c=ctx(), f0=164.8;
+  [[.5,.5,9],[1,1,8],[1.2,.35,6],[2,.45,5],[2.4,.25,4],[3,.3,3.2],[4.1,.18,2.2],[5.4,.1,1.6]].forEach(([r,g,d])=>{
+    const o=c.createOscillator(), a=c.createGain();
+    o.frequency.value=f0*r; o.type='sine';
+    a.gain.setValueAtTime(0,t0); a.gain.linearRampToValueAtTime(g*.3,t0+.012); a.gain.exponentialRampToValueAtTime(.0001,t0+d);
+    o.connect(a).connect(c.destination); o.start(t0); o.stop(t0+d+.1);
+  });
+}
+function bell(n){ const t=ctx().currentTime+.15; for(let i=0;i<n;i++) bong(t+i*3.6); return n*3600+2500; }
+function crow(){
+  const c=ctx(), t=c.currentTime+.05;
+  [[420,640,0,.16],[640,560,.2,.1],[560,820,.34,.16],[820,700,.55,.14],[700,980,.72,.55],[980,520,1.3,.7]].forEach(([a,b,s,d])=>{
+    const o=c.createOscillator(), g=c.createGain(), f=c.createBiquadFilter();
+    o.type='sawtooth'; f.type='bandpass'; f.frequency.value=1400; f.Q.value=1.2;
+    o.frequency.setValueAtTime(a,t+s); o.frequency.linearRampToValueAtTime(b,t+s+d);
+    g.gain.setValueAtTime(0,t+s); g.gain.linearRampToValueAtTime(.22,t+s+.03); g.gain.linearRampToValueAtTime(0,t+s+d);
+    o.connect(f).connect(g).connect(c.destination); o.start(t+s); o.stop(t+s+d+.05);
+  });
+  return 2300;
+}
+async function rooster(){
+  const data=store.get('rooster',null);
+  if(data){
+    try{
+      const c=ctx(), buf=await c.decodeAudioData(await (await fetch(data)).arrayBuffer());
+      const s=c.createBufferSource(); s.buffer=buf; s.connect(c.destination); s.start();
+      return buf.duration*1000+300;
+    }catch(e){ toast('Your rooster file could not be played, using the built-in one.'); }
+  }
+  return crow();
+}
+
+/* ---------- music (Spotify connects here in the next step) ---------- */
+const music={
+  play(kind){ const u=(cfg.occasions[occ]||{})[kind]; toast(u?`♪ ${occ} ${kind} playlist`:`♪ No ${kind} playlist set for ${occ} yet`); },
+  pause(){}
+};
+
+/* ---------- timer ---------- */
+async function lock(){ try{ wake=await navigator.wakeLock.request('screen'); }catch(e){} }
+function unlock(){ try{ wake&&wake.release(); }catch(e){} wake=null; }
+const fmt=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function setPhase(p,note){ phase=p; document.body.dataset.phase=p; $('#phase').textContent={ready:'Ready',day:'Day',night:'Night'}[p]; $('#note').textContent=note||''; render(); }
+function startDay(){ clearTimer(); music.play('day'); setPhase('day','Talk through the rules, then start the timer.'); }
+async function dawn(){ if(busy) return; busy=true; clearTimer(); setPhase('night','The rooster crows…'); const ms=await rooster(); await sleep(ms); busy=false; startDay(); }
+function startTimer(){
+  if(phase!=='day'||tick) return; ctx();
+  totalMs=cfg.minutes*60000; endAt=Date.now()+totalMs; lock(); tick=setInterval(update,250); update(); render();
+}
+function update(){ const left=endAt-Date.now(); if(left<=0) return endDay(); $('#clock').textContent=fmt(left); $('#prog').style.strokeDashoffset=339.3*(1-left/totalMs); }
+function clearTimer(){ clearInterval(tick); tick=null; unlock(); $('#clock').textContent=phase==='day'?'0:00':'0:00'; $('#prog').style.strokeDashoffset=0; }
+async function endDay(){
+  clearTimer(); busy=true; music.pause(); setPhase('day','The bell tolls…'); $('#clock').textContent='🔔';
+  const ms=bell(cfg.bongs); await sleep(ms); busy=false; setPhase('night','Night: give everyone their information.'); $('#clock').textContent='☾'; music.play('night');
+}
+function render(){
+  const running=!!tick;
+  $('#start').disabled=phase!=='day'||running||busy; $('#runBtns').hidden=!running;
+  $('#start').hidden=running; $('#mins').textContent=cfg.minutes+' min';
+  $('#dawn').disabled=busy; $('#night').disabled=busy; $('#day').disabled=busy;
+  if(!running&&phase==='day') $('#clock').textContent=cfg.minutes+':00';
+  document.querySelectorAll('.pills button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.o===occ)));
+}
+function renderOccasions(){
+  const el=$('#occasions'); el.innerHTML='';
+  Object.keys(cfg.occasions).forEach(o=>{ const b=document.createElement('button'); b.textContent=o; b.dataset.o=o; b.onclick=()=>{occ=o;store.set('occ',o);render();}; el.appendChild(b); });
+  render();
+}
+function setMinutes(m){ cfg.minutes=Math.min(60,Math.max(1,m)); save(); render(); }
+let toastT; function toast(t){ const e=$('#toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>e.classList.remove('on'),3200); }
+
+/* ---------- wiring ---------- */
+$('#minus').onclick=()=>setMinutes(cfg.minutes-1); $('#plus').onclick=()=>setMinutes(cfg.minutes+1);
+document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>setMinutes(+b.dataset.m));
+$('#start').onclick=startTimer; $('#dawn').onclick=dawn; $('#day').onclick=startDay;
+$('#night').onclick=()=>{ clearTimer(); music.play('night'); setPhase('night','Night: give everyone their information.'); $('#clock').textContent='☾'; };
+$('#extend').onclick=()=>{ endAt+=60000; totalMs+=60000; update(); toast('Added 1 minute'); };
+$('#stop').onclick=()=>{ clearTimer(); setPhase('day','Timer stopped.'); };
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&tick){ lock(); update(); } });
+
+/* settings */
+function buildSettings(){
+  const box=$('#occSettings'); box.innerHTML='';
+  Object.keys(cfg.occasions).forEach(o=>{
+    const f=document.createElement('fieldset'), l=document.createElement('legend'); l.textContent=o; f.appendChild(l);
+    ['day','night'].forEach(k=>{
+      const lb=document.createElement('label'); lb.textContent=(k==='day'?'Day':'Night')+' playlist link';
+      const i=document.createElement('input'); i.type='text'; i.placeholder='https://open.spotify.com/playlist/…'; i.value=cfg.occasions[o][k]||'';
+      i.onchange=()=>{ cfg.occasions[o][k]=i.value.trim(); save(); };
+      lb.appendChild(i); f.appendChild(lb);
+    });
+    if(Object.keys(cfg.occasions).length>1){ const r=document.createElement('div'); r.className='rowb'; const b=document.createElement('button'); b.textContent='Remove '+o; b.onclick=()=>{ delete cfg.occasions[o]; if(occ===o){occ=Object.keys(cfg.occasions)[0];store.set('occ',occ);} save(); buildSettings(); renderOccasions(); }; r.appendChild(b); f.appendChild(r); }
+    box.appendChild(f);
+  });
+  $('#bongs').value=cfg.bongs;
+}
+$('#gear').onclick=()=>{ buildSettings(); $('#settings').showModal(); };
+$('#closeSettings').onclick=()=>$('#settings').close();
+$('#addOcc').onclick=()=>{ const n=$('#newOcc').value.trim(); if(!n||cfg.occasions[n]) return; cfg.occasions[n]={day:'',night:''}; $('#newOcc').value=''; save(); buildSettings(); renderOccasions(); };
+$('#bongs').onchange=e=>{ cfg.bongs=Math.min(12,Math.max(1,+e.target.value||5)); save(); };
+$('#testBell').onclick=()=>bell(Math.min(cfg.bongs,2));
+$('#testRooster').onclick=()=>rooster();
+$('#clearRooster').onclick=()=>{ store.del('rooster'); toast('Using the built-in rooster'); };
+$('#roosterFile').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  if(f.size>3e6){ toast('That file is over 3 MB. Please use a shorter clip.'); return; }
+  const r=new FileReader(); r.onload=()=>{ toast(store.set('rooster',r.result)?'Rooster sound saved':'Could not save that file, try a smaller one'); }; r.readAsDataURL(f);
+};
+
+renderOccasions(); setPhase('ready','Pick an occasion, then press a start button.');
+</script>
+</body>
+</html>
