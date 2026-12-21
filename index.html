@@ -166,6 +166,42 @@ async function rooster(){
   return crow();
 }
 
+/* ---------- lock-screen-proof timer track ----------
+   iPhones freeze a page's timers when the screen locks, but keep playing audio.
+   So on Start we build ONE audio track: silence for the whole timer, then the bell. */
+const KA_RATE=8000;
+function buildTimerWav(silentMs,bongs){
+  const bellS=bongs*3.6+2.5, total=Math.ceil(silentMs/1000*KA_RATE)+Math.ceil(bellS*KA_RATE);
+  const pcm=new Int16Array(total), start=Math.round(silentMs/1000*KA_RATE), f0=164.8;
+  const parts=[[.5,.5,9],[1,1,8],[1.2,.35,6],[2,.45,5],[2.4,.25,4],[3,.3,3.2],[4.1,.18,2.2],[5.4,.1,1.6]];
+  const buf=new Float32Array(total-start);
+  for(let b=0;b<bongs;b++){
+    const o=start+Math.round(b*3.6*KA_RATE)-start;
+    for(const [r,g,d] of parts){
+      const w=2*Math.PI*f0*r/KA_RATE, n=Math.min(Math.round((d+.1)*KA_RATE),buf.length-o);
+      for(let i=0;i<n;i++){
+        const t=i/KA_RATE, env=t<.012?t/.012:Math.pow(.0001,(t-.012)/(d-.012));
+        buf[o+i]+=Math.sin(w*i)*g*.3*env;
+      }
+    }
+  }
+  for(let i=0;i<buf.length;i++) pcm[start+i]=Math.max(-1,Math.min(1,buf[i]))*32767;
+  const h=new DataView(new ArrayBuffer(44)), W=(o,t)=>[...t].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));
+  W(0,'RIFF'); h.setUint32(4,36+pcm.length*2,true); W(8,'WAVEfmt '); h.setUint32(16,16,true); h.setUint16(20,1,true); h.setUint16(22,1,true);
+  h.setUint32(24,KA_RATE,true); h.setUint32(28,KA_RATE*2,true); h.setUint16(32,2,true); h.setUint16(34,16,true); W(36,'data'); h.setUint32(40,pcm.length*2,true);
+  return new Blob([h,pcm],{type:'audio/wav'});
+}
+const ka=new Audio(); ka.preload='auto'; ka.setAttribute('playsinline','');
+let kaUrl=null, kaActive=false;
+async function kaStart(ms,bongs){
+  kaStop();
+  try{
+    kaUrl=URL.createObjectURL(buildTimerWav(ms,bongs)); ka.src=kaUrl; ka.currentTime=0; await ka.play(); kaActive=true;
+    if('mediaSession' in navigator) navigator.mediaSession.metadata=new MediaMetadata({title:'Day timer running',artist:'Storyteller Clock'});
+  }catch(e){ kaActive=false; }
+}
+function kaStop(){ try{ka.pause();}catch(e){} kaActive=false; if(kaUrl){ URL.revokeObjectURL(kaUrl); kaUrl=null; } }
+
 /* ---------- music (Spotify connects here in the next step) ---------- */
 const music={
   play(kind){ const u=(cfg.occasions[occ]||{})[kind]; toast(u?`♪ ${occ} ${kind} playlist`:`♪ No ${kind} playlist set for ${occ} yet`); },
@@ -181,13 +217,16 @@ function startDay(){ clearTimer(); music.play('day'); setPhase('day','Talk throu
 async function dawn(){ if(busy) return; busy=true; clearTimer(); setPhase('night','The rooster crows…'); const ms=await rooster(); await sleep(ms); busy=false; startDay(); }
 function startTimer(){
   if(phase!=='day'||tick) return; ctx();
-  totalMs=cfg.minutes*60000; endAt=Date.now()+totalMs; lock(); tick=setInterval(update,250); update(); render();
+  totalMs=cfg.minutes*60000; endAt=Date.now()+totalMs; lock(); tick=setInterval(update,250); update(); render(); kaStart(totalMs,cfg.bongs);
 }
 function update(){ const left=endAt-Date.now(); if(left<=0) return endDay(); $('#clock').textContent=fmt(left); $('#prog').style.strokeDashoffset=339.3*(1-left/totalMs); }
-function clearTimer(){ clearInterval(tick); tick=null; unlock(); $('#clock').textContent=phase==='day'?'0:00':'0:00'; $('#prog').style.strokeDashoffset=0; }
+function clearTimer(keepAudio){ clearInterval(tick); tick=null; unlock(); if(keepAudio!==true) kaStop(); $('#clock').textContent=phase==='day'?'0:00':'0:00'; $('#prog').style.strokeDashoffset=0; }
 async function endDay(){
-  clearTimer(); busy=true; music.pause(); setPhase('day','The bell tolls…'); $('#clock').textContent='🔔';
-  const ms=bell(cfg.bongs); await sleep(ms); busy=false; setPhase('night','Night: give everyone their information.'); $('#clock').textContent='☾'; music.play('night');
+  clearTimer(true); busy=true; music.pause(); setPhase('day','The bell tolls…'); $('#clock').textContent='🔔';
+  let ms;
+  if(kaActive&&!ka.paused&&isFinite(ka.duration)) ms=Math.max(500,(ka.duration-ka.currentTime)*1000+400); // the timer track is already ringing the bell
+  else { kaStop(); ms=bell(cfg.bongs); }
+  await sleep(ms); kaStop(); busy=false; setPhase('night','Night: give everyone their information.'); $('#clock').textContent='☾'; music.play('night');
 }
 function render(){
   const running=!!tick;
