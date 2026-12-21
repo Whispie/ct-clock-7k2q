@@ -45,6 +45,12 @@ label{display:block;font-size:.85rem;color:var(--mute);margin-top:8px}
   </section>
 
   <section>
+    <h2>Full check</h2>
+    <p class="mute" style="margin-top:0">If something fails, tap this and then <b>Copy log</b>. It asks Spotify a few simple questions and writes down the complete answers.</p>
+    <div class="row one"><button class="go" id="diag">Run full check</button></div>
+  </section>
+
+  <section>
     <h2>2. Devices</h2>
     <p class="mute" style="margin-top:0">Open the Spotify app on this phone and play any song for a moment, then tap Refresh. Tap a device to aim the commands at it.</p>
     <div id="devs"></div>
@@ -117,7 +123,7 @@ async function tokenRequest(params){
   return j;
 }
 function keepToken(j){
-  tok={access:j.access_token,refresh:j.refresh_token||(tok&&tok.refresh),exp:Date.now()+(j.expires_in||3600)*1000};
+  tok={access:j.access_token,refresh:j.refresh_token||(tok&&tok.refresh),exp:Date.now()+(j.expires_in||3600)*1000,scope:j.scope||(tok&&tok.scope)||''};
   ls.set('sp_tok',tok);
 }
 async function refreshToken(){ if(!tok||!tok.refresh) throw new Error('not logged in'); keepToken(await tokenRequest({grant_type:'refresh_token',refresh_token:tok.refresh})); log('Login refreshed automatically.'); }
@@ -153,9 +159,9 @@ async function api(method,path,{query,body}={}){
     if(j&&j.error&&j.error.reason) error+=` (${j.error.reason})`;
     if(r.status===429) error+=` Retry after ${r.headers.get('Retry-After')||'?'}s.`;
   }
-  return {ok:r.ok,status:r.status,json:j,error};
+  return {ok:r.ok,status:r.status,json:j,error,raw:text};
 }
-const report=(what,r)=>log(r.ok?`${what}: OK`:`${what}: FAILED, ${r.status||'no response'}: ${r.error}`,r.ok?'ok':'bad');
+const report=(what,r)=>log(r.ok?`${what}: OK`:`${what}: FAILED, ${r.status||'no response'}: ${r.error}${r.raw&&r.raw!==r.error&&!String(r.error).includes(r.raw)?' | raw: '+r.raw.slice(0,300):''}`,r.ok?'ok':'bad');
 const devQ=()=>selDev?{device_id:selDev}:undefined;
 
 async function showWho(){
@@ -196,6 +202,20 @@ $('#state').onclick=async()=>{
   if(r.status===204||!r.json){ log('Spotify reports nothing playing and no active device.'); return; }
   const j=r.json; log(`Spotify: ${j.is_playing?'playing':'paused'} on "${j.device&&j.device.name}"${j.item?`, track "${j.item.name}"`:''}${j.context?`, from ${j.context.uri}`:''}`,'ok');
 };
+
+/* ---------- full check ---------- */
+async function diag(){
+  log('--- Full check ---');
+  log('Page: '+location.href); log('Client ID: '+CLIENT_ID);
+  if(!tok){ log('Not logged in.','bad'); return; }
+  log('Granted permissions: '+(tok.scope||'(not reported)')); log('Login valid for another '+Math.round((tok.exp-Date.now())/60000)+' min');
+  const show=r=>r.ok?(r.status===204?'OK (nothing to report)':'OK: '+(r.raw||'').slice(0,160).replace(/\s+/g,' ')):`FAILED ${r.status||'no response'}: ${(r.raw||r.error||'').slice(0,300).replace(/\s+/g,' ')}`;
+  for(const [label,path] of [['Your profile','/me'],['Device list','/me/player/devices'],['Playback state','/me/player'],['Your playlists (1)','/me/playlists?limit=1']]){
+    const r=await api('GET',path); log(`${label} (${path}): ${show(r)}`,r.ok?'ok':'bad');
+  }
+  log('--- End of check ---');
+}
+$('#diag').onclick=diag;
 
 /* ---------- pause-and-watch ---------- */
 const WATCH_MS=window.SP_WATCH_MS||30000, WATCH_N=window.SP_WATCH_N||12;
